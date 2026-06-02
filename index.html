@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오목 — Gomoku</title>
+  <meta name="description" content="10x10 오목 게임 – AI 대전 또는 1:1 로컬 대전" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Noto+Sans+KR:wght@300;400;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f0f2f7;
+      --bg2: #ffffff;
+      --bg3: #e8eaf0;
+      --card: rgba(255,255,255,.85);
+      --accent: #4a6cf7;
+      --accent2: #7c3aed;
+      --coral: #f43f5e;
+      --gold: #f59e0b;
+      --green: #10b981;
+      --board-bg: #dcc49c;
+      --board-line: rgba(60,40,20,.55);
+      --text: #1e293b;
+      --text-dim: #94a3b8;
+      --text-mid: #64748b;
+      --shadow: rgba(30,41,59,.08);
+      --cell: min(50px, 7.5vmin);
+      --stone: min(40px, 6vmin);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Noto Sans KR', sans-serif;
+      user-select: none;
+      overflow: hidden;
+    }
+
+    .screen {
+      position: fixed; inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 1;
+    }
+    .screen.active { display: flex; animation: fadeIn .4s ease forwards; }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+
+    #particle-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+    /* ═══════════════════════════
+       인트로
+    ═══════════════════════════ */
+    #screen-intro {
+      gap: 36px;
+      background: linear-gradient(160deg, #f0f2f7 0%, #e0e4ef 40%, #f8f9fc 100%);
+    }
+
+    .intro-logo { text-align: center; animation: floatY 3s ease-in-out infinite; }
+    .logo-kr {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(56px, 10vw, 96px);
+      font-weight: 900; letter-spacing: .15em;
+      background: linear-gradient(135deg, var(--accent), var(--accent2) 60%, var(--coral));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      filter: drop-shadow(0 4px 12px rgba(74,108,247,.25));
+    }
+    .logo-sub {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(11px, 2vw, 15px);
+      letter-spacing: .5em; color: var(--accent); opacity: .6; margin-top: 8px;
+    }
+    .intro-stones { display: flex; gap: 20px; justify-content: center; margin-top: 12px; }
+    .intro-stone { width: 34px; height: 34px; border-radius: 50%; animation: spinGlow 2s ease-in-out infinite alternate; }
+    .intro-stone.black {
+      background: radial-gradient(circle at 35% 35%, #555, #000);
+      box-shadow: 0 3px 10px rgba(0,0,0,.35);
+    }
+    .intro-stone.white {
+      background: radial-gradient(circle at 35% 35%, #fff, #c8c8c8);
+      box-shadow: 0 3px 10px rgba(0,0,0,.15), inset 0 -1px 3px rgba(0,0,0,.08);
+      animation-delay: .5s;
+    }
+
+    .mode-buttons { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+
+    .btn-mode {
+      padding: 22px 36px; min-width: 200px;
+      font-family: 'Orbitron', sans-serif; font-size: 14px; font-weight: 700;
+      letter-spacing: .1em; color: var(--text);
+      background: var(--bg2);
+      border: 2px solid transparent;
+      border-radius: 18px; cursor: pointer;
+      transition: all .25s ease;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      box-shadow: 0 4px 20px var(--shadow), 0 1px 3px rgba(0,0,0,.04);
+    }
+    .btn-mode:hover { transform: translateY(-4px); }
+    .btn-mode:active { transform: translateY(0) scale(.97); }
+    .btn-mode .mode-icon { font-size: 36px; }
+    .btn-mode .mode-title { font-size: 15px; }
+    .btn-mode .mode-desc { font-size: 10px; color: var(--text-dim); letter-spacing: .05em; font-family: 'Noto Sans KR'; font-weight: 400; }
+
+    .btn-mode.ai-mode:hover { border-color: var(--accent); box-shadow: 0 8px 30px rgba(74,108,247,.18); }
+    .btn-mode.pvp-mode:hover { border-color: var(--accent2); box-shadow: 0 8px 30px rgba(124,58,237,.18); }
+
+    .intro-rules { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+    .rule-card {
+      background: var(--bg2); border: 1px solid rgba(0,0,0,.06);
+      border-radius: 14px; padding: 12px 18px; text-align: center;
+      box-shadow: 0 2px 10px var(--shadow); min-width: 110px;
+    }
+    .rule-icon { font-size: 22px; margin-bottom: 4px; }
+    .rule-val  { font-size: 13px; font-weight: 700; color: var(--accent); }
+    .rule-text { font-size: 10px; color: var(--text-dim); }
+
+    /* ═══════════════════════════
+       게임
+    ═══════════════════════════ */
+    #screen-game {
+      gap: 12px; padding: 12px 0;
+      background: linear-gradient(180deg, #eaecf3 0%, #f5f6fa 50%, #eef0f5 100%);
+    }
+
+    .game-hud {
+      width: 100%; max-width: 600px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px;
+    }
+    .hud-side {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      min-width: 100px; padding: 8px 14px; border-radius: 14px;
+      background: var(--bg2);
+      box-shadow: 0 2px 10px var(--shadow);
+      transition: all .3s;
+      border: 2px solid transparent;
+    }
+    .hud-side.active-turn { border-color: var(--accent); box-shadow: 0 4px 18px rgba(74,108,247,.18); }
+    .hud-side.active-turn.p2 { border-color: var(--accent2); box-shadow: 0 4px 18px rgba(124,58,237,.18); }
+    .player-label { font-size: 10px; letter-spacing: .15em; color: var(--text-dim); text-transform: uppercase; }
+    .player-name { font-family: 'Orbitron', sans-serif; font-size: 13px; font-weight: 700; }
+    .player-stones-count { font-size: 11px; color: var(--text-dim); }
+
+    .hud-center { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .turn-indicator {
+      font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: .1em;
+      padding: 6px 18px; border-radius: 20px;
+      background: var(--bg2); border: 1px solid rgba(74,108,247,.25);
+      color: var(--accent); transition: all .4s; white-space: nowrap;
+      box-shadow: 0 2px 8px var(--shadow);
+    }
+    .turn-indicator.p2-turn { border-color: rgba(124,58,237,.3); color: var(--accent2); }
+    .timer { font-family: 'Orbitron', sans-serif; font-size: 15px; color: var(--text-mid); }
+
+    /* 보드 */
+    #board-grid {
+      display: grid;
+      grid-template-columns: repeat(10, var(--cell));
+      grid-template-rows:    repeat(10, var(--cell));
+      background: var(--board-bg);
+      border-radius: 10px;
+      border: 3px solid #b8975a;
+      box-shadow: 0 8px 32px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.06), inset 0 1px 0 rgba(255,255,255,.2);
+    }
+
+    .cell {
+      position: relative;
+      width: var(--cell); height: var(--cell);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .cell::before, .cell::after {
+      content: ''; position: absolute; background: var(--board-line); pointer-events: none;
+    }
+    .cell::before { width: 100%; height: 1px; top: 50%; }
+    .cell::after  { height: 100%; width: 1px; left: 50%; }
+    .cell.r0::before { width: 50%; left: 50%; }
+    .cell.r9::before { width: 50%; right: 0; left: auto; }
+    .cell.c0::after  { height: 50%; top: 50%; }
+    .cell.c9::after  { height: 50%; bottom: 0; top: auto; }
+
+    .cell .ghost {
+      width: var(--stone); height: var(--stone);
+      border-radius: 50%;
+      opacity: 0; transition: opacity .12s;
+      pointer-events: none; position: absolute;
+    }
+    .cell .ghost.ghost-black { background: radial-gradient(circle at 35% 30%, rgba(80,80,80,.35), rgba(0,0,0,.2)); }
+    .cell .ghost.ghost-white { background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.5), rgba(200,200,200,.3)); border: 1px solid rgba(0,0,0,.08); }
+    .cell:hover .ghost { opacity: .7; }
+    .cell.occupied .ghost { display: none; }
+    .cell.occupied { cursor: default; }
+
+    /* 돌 */
+    .stone {
+      width: var(--stone); height: var(--stone);
+      border-radius: 50%;
+      position: absolute; z-index: 3;
+      animation: dropStone .35s cubic-bezier(.34,1.56,.64,1) forwards;
+    }
+    .stone.black {
+      background: radial-gradient(circle at 32% 26%, #5a5a5a, #222 45%, #050505);
+      box-shadow: 1px 3px 6px rgba(0,0,0,.5), inset 0 1px 2px rgba(255,255,255,.1);
+    }
+    .stone.white {
+      background: radial-gradient(circle at 32% 26%, #ffffff, #e8e8e8 45%, #b8b8b8);
+      box-shadow: 1px 3px 6px rgba(0,0,0,.18), inset 0 1px 3px rgba(255,255,255,.7);
+      border: 1px solid rgba(0,0,0,.08);
+    }
+    .stone .marker {
+      position: absolute; top: 50%; left: 50%;
+      width: 26%; height: 26%; border-radius: 50%;
+      background: var(--coral);
+      transform: translate(-50%,-50%);
+      box-shadow: 0 0 5px var(--coral);
+    }
+    .stone.win-glow { animation: winPulse .7s ease-in-out infinite alternate !important; }
+    .stone.black.win-glow { box-shadow: 0 0 16px var(--accent), 0 0 32px rgba(74,108,247,.35); }
+    .stone.white.win-glow { box-shadow: 0 0 16px var(--accent2), 0 0 32px rgba(124,58,237,.35); border-color: transparent; }
+
+    @keyframes dropStone { 0%{transform:scale(0);opacity:0}70%{transform:scale(1.12);opacity:1}100%{transform:scale(1);opacity:1} }
+    @keyframes winPulse  { 0%{transform:scale(1)}100%{transform:scale(1.14)} }
+
+    .game-footer { padding: 8px; }
+    .btn-give-up {
+      padding: 9px 28px;
+      background: var(--bg2);
+      border: 1px solid rgba(244,63,94,.3); border-radius: 50px;
+      color: var(--coral); font-family: 'Noto Sans KR'; font-size: 12px;
+      cursor: pointer; transition: all .2s;
+      box-shadow: 0 2px 8px var(--shadow);
+    }
+    .btn-give-up:hover { background: rgba(244,63,94,.06); border-color: var(--coral); }
+
+    /* ═══════════════════════════
+       결과
+    ═══════════════════════════ */
+    #screen-result {
+      gap: 36px;
+      background: linear-gradient(160deg, #f0f2f7 0%, #e8eaf4 40%, #f8f9fc 100%);
+    }
+    .result-badge { text-align: center; }
+    .result-emoji { font-size: 68px; animation: bounceIn .6s cubic-bezier(.34,1.56,.64,1) both; }
+    .result-title {
+      font-family: 'Orbitron', sans-serif; font-size: clamp(26px,6vw,48px);
+      font-weight: 900; margin-top: 14px;
+      animation: fadeSlideUp .5s .2s ease both;
+    }
+    .result-title.win {
+      background: linear-gradient(135deg, var(--gold), #f97316);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      filter: drop-shadow(0 2px 8px rgba(245,158,11,.3));
+    }
+    .result-title.lose {
+      background: linear-gradient(135deg, var(--coral), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .result-title.draw {
+      background: linear-gradient(135deg, var(--text-dim), var(--text-mid));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .result-sub { font-size: 15px; color: var(--text-dim); margin-top: 6px; animation: fadeSlideUp .5s .3s ease both; }
+
+    .result-stats { display: flex; gap: 20px; animation: fadeSlideUp .5s .35s ease both; }
+    .stat-card {
+      background: var(--bg2); border: 1px solid rgba(0,0,0,.06);
+      border-radius: 14px; padding: 14px 24px; text-align: center;
+      box-shadow: 0 4px 16px var(--shadow);
+    }
+    .stat-label { font-size: 10px; color: var(--text-dim); letter-spacing: .1em; text-transform: uppercase; }
+    .stat-value { font-family: 'Orbitron'; font-size: 22px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+
+    .result-buttons { display: flex; gap: 14px; animation: fadeSlideUp .5s .4s ease both; }
+    .btn-restart, .btn-home {
+      padding: 12px 36px; border-radius: 50px; font-family: 'Orbitron'; font-size: 13px;
+      font-weight: 700; letter-spacing: .1em; cursor: pointer; transition: all .2s;
+    }
+    .btn-restart {
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; border: none;
+      box-shadow: 0 4px 18px rgba(74,108,247,.3);
+    }
+    .btn-restart:hover { transform: scale(1.05); box-shadow: 0 6px 24px rgba(74,108,247,.4); }
+    .btn-home {
+      background: var(--bg2); color: var(--text);
+      border: 1px solid rgba(0,0,0,.1);
+      box-shadow: 0 2px 8px var(--shadow);
+    }
+    .btn-home:hover { background: #f8f9fc; border-color: rgba(0,0,0,.2); }
+
+    .confetti {
+      position: fixed; top: -20px; pointer-events: none; z-index: 999;
+      animation: confettiFall linear forwards;
+    }
+
+    @keyframes floatY     { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-10px)} }
+    @keyframes spinGlow   { 0%{transform:scale(1)} 100%{transform:scale(1.15) rotate(12deg)} }
+    @keyframes bounceIn   { 0%{transform:scale(0);opacity:0} 70%{transform:scale(1.15)} 100%{transform:scale(1);opacity:1} }
+    @keyframes fadeSlideUp { 0%{opacity:0;transform:translateY(18px)} 100%{opacity:1;transform:translateY(0)} }
+    @keyframes confettiFall { 0%{transform:translateY(0) rotateZ(0);opacity:1} 100%{transform:translateY(110vh) rotateZ(720deg);opacity:0} }
+    @keyframes thinking { 0%,100%{opacity:.4} 50%{opacity:1} }
+    .dots span { display:inline-block; animation:thinking 1s ease-in-out infinite; }
+    .dots span:nth-child(2) { animation-delay:.2s; }
+    .dots span:nth-child(3) { animation-delay:.4s; }
+  </style>
+</head>
+<body>
+
+<canvas id="particle-canvas"></canvas>
+
+<!-- ===== 인트로 ===== -->
+<section id="screen-intro" class="screen">
+  <div class="intro-logo">
+    <div class="logo-kr">오 목</div>
+    <div class="logo-sub">GOMOKU · Five in a Row</div>
+    <div class="intro-stones">
+      <div class="intro-stone black"></div>
+      <div class="intro-stone white"></div>
+    </div>
+  </div>
+  <div class="mode-buttons">
+    <button class="btn-mode ai-mode" id="btn-ai" onclick="startGame('ai')">
+      <span class="mode-icon">🤖</span>
+      <span class="mode-title">vs 컴퓨터</span>
+      <span class="mode-desc">AI와 1:1 대결</span>
+    </button>
+    <button class="btn-mode pvp-mode" id="btn-pvp" onclick="startGame('pvp')">
+      <span class="mode-icon">👥</span>
+      <span class="mode-title">1:1 대전</span>
+      <span class="mode-desc">한 컴퓨터에서 번갈아 플레이</span>
+    </button>
+  </div>
+  <div class="intro-rules">
+    <div class="rule-card"><div class="rule-icon">🎯</div><div class="rule-val">10 × 10</div><div class="rule-text">게임 보드</div></div>
+    <div class="rule-card"><div class="rule-icon">⬛</div><div class="rule-val">흑돌 선공</div><div class="rule-text">Player 1</div></div>
+    <div class="rule-card"><div class="rule-icon">5️⃣</div><div class="rule-val">5연속 승리</div><div class="rule-text">가로·세로·대각선</div></div>
+  </div>
+</section>
+
+<!-- ===== 게임 ===== -->
+<section id="screen-game" class="screen">
+  <div class="game-hud">
+    <div class="hud-side" id="hud-p1">
+      <div class="player-label" id="p1-label">Player 1</div>
+      <div class="player-name" id="p1-name" style="color:var(--accent)">⬛ P1</div>
+      <div class="player-stones-count" id="p1-count">돌: 0개</div>
+    </div>
+    <div class="hud-center">
+      <div class="turn-indicator" id="turn-indicator">P1의 차례</div>
+      <div class="timer" id="timer">00:00</div>
+    </div>
+    <div class="hud-side p2" id="hud-p2">
+      <div class="player-label" id="p2-label">Player 2</div>
+      <div class="player-name" id="p2-name" style="color:var(--accent2)">⬜ P2</div>
+      <div class="player-stones-count" id="p2-count">돌: 0개</div>
+    </div>
+  </div>
+  <div id="board-grid"></div>
+  <div class="game-footer">
+    <button class="btn-give-up" id="btn-give-up" onclick="giveUp()">🏳️ 포기하기</button>
+  </div>
+</section>
+
+<!-- ===== 결과 ===== -->
+<section id="screen-result" class="screen">
+  <div class="result-badge">
+    <div class="result-emoji" id="result-emoji">🏆</div>
+    <div class="result-title" id="result-title">승리!</div>
+    <div class="result-sub" id="result-sub"></div>
+  </div>
+  <div class="result-stats">
+    <div class="stat-card"><div class="stat-label">총 수</div><div class="stat-value" id="stat-moves">0</div></div>
+    <div class="stat-card"><div class="stat-label">경과 시간</div><div class="stat-value" id="stat-time">00:00</div></div>
+    <div class="stat-card"><div class="stat-label">모드</div><div class="stat-value" id="stat-mode" style="font-size:14px">—</div></div>
+  </div>
+  <div class="result-buttons">
+    <button class="btn-restart" id="btn-restart" onclick="startGame(gameMode)">↺ 다시 시작</button>
+    <button class="btn-home" id="btn-home" onclick="goHome()">🏠 처음으로</button>
+  </div>
+</section>
+
+<script>
+/* ── 파티클 (라이트 테마) ── */
+const cv=document.getElementById('particle-canvas');
+const cx=cv.getContext('2d');
+function resizeCv(){ cv.width=innerWidth; cv.height=innerHeight; }
+resizeCv(); window.addEventListener('resize',resizeCv);
+const pts=Array.from({length:80},()=>({
+  x:Math.random()*innerWidth, y:Math.random()*innerHeight,
+  s:Math.random()*2+.5, vx:(Math.random()-.5)*.3, vy:(Math.random()-.5)*.3,
+  o:Math.random()*.2+.05, h:Math.random()<.5?225:270
+}));
+(function loop(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  for(const p of pts){
+    p.x+=p.vx; p.y+=p.vy;
+    if(p.x<0||p.x>cv.width) p.vx*=-1;
+    if(p.y<0||p.y>cv.height) p.vy*=-1;
+    cx.beginPath(); cx.arc(p.x,p.y,p.s,0,Math.PI*2);
+    cx.fillStyle=`hsla(${p.h},60%,65%,${p.o})`; cx.fill();
+  }
+  requestAnimationFrame(loop);
+})();
+
+/* ── 화면 전환 ── */
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+/* ── 상수 & 상태 ── */
+const R=10,C=10;
+const DIRS=[[0,1],[1,0],[1,1],[1,-1]];
+let board,turn,over,pCnt,cCnt,moves,secs,tmr;
+let gameMode='ai';
+
+function p1Name(){ return gameMode==='ai'?'나':'Player 1'; }
+function p2Name(){ return gameMode==='ai'?'AI':'Player 2'; }
+
+function init(){
+  board=Array.from({length:R},()=>Array(C).fill(0));
+  turn=1; over=false; pCnt=cCnt=moves=secs=0;
+}
+
+/* ── 보드 ── */
+function buildBoard(){
+  const g=document.getElementById('board-grid');
+  g.innerHTML='';
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){
+    const d=document.createElement('div');
+    d.className='cell'+(r===0?' r0':'')+(r===9?' r9':'')+(c===0?' c0':'')+(c===9?' c9':'');
+    d.dataset.r=r; d.dataset.c=c;
+    const gh=document.createElement('div');
+    gh.className='ghost ghost-black'; d.appendChild(gh);
+    d.addEventListener('click',function(){ onCell(+this.dataset.r,+this.dataset.c); });
+    g.appendChild(d);
+  }
+}
+
+function onCell(r,c){
+  if(over||board[r][c]!==0) return;
+  if(gameMode==='ai'&&turn!==1) return;
+  place(r,c,turn);
+}
+
+function place(r,c,pl){
+  board[r][c]=pl; moves++;
+  if(pl===1) pCnt++; else cCnt++;
+  renderStone(r,c,pl);
+  const w=checkWin(r,c,pl);
+  if(w){ clearInterval(tmr); over=true; highlightWin(w); setTimeout(()=>showResult(pl),800); return; }
+  if(moves===R*C){ clearInterval(tmr); over=true; setTimeout(()=>showResult(0),400); return; }
+  turn=pl===1?2:1; updateHUD(); updateGhosts();
+  if(gameMode==='ai'&&turn===2) setTimeout(aiMove,300);
+}
+
+function updateGhosts(){
+  document.querySelectorAll('.ghost').forEach(g=>{
+    g.classList.remove('ghost-black','ghost-white');
+    g.classList.add(turn===1?'ghost-black':'ghost-white');
+  });
+}
+
+function renderStone(r,c,pl){
+  const g=document.getElementById('board-grid');
+  const cell=g.children[r*C+c]; if(!cell) return;
+  cell.classList.add('occupied');
+  document.querySelectorAll('.stone .marker').forEach(m=>m.remove());
+  const s=document.createElement('div');
+  s.className='stone '+(pl===1?'black':'white');
+  const mk=document.createElement('div'); mk.className='marker'; s.appendChild(mk);
+  cell.appendChild(s);
+}
+
+function highlightWin(cells){
+  document.querySelectorAll('.stone .marker').forEach(m=>m.remove());
+  const g=document.getElementById('board-grid');
+  cells.forEach(([r,c])=>{
+    const cell=g.children[r*C+c];
+    const st=cell?.querySelector('.stone');
+    if(st) st.classList.add('win-glow');
+  });
+}
+
+function updateHUD(){
+  document.getElementById('p1-count').textContent='돌: '+pCnt+'개';
+  document.getElementById('p2-count').textContent='돌: '+cCnt+'개';
+  const ti=document.getElementById('turn-indicator');
+  const hp1=document.getElementById('hud-p1');
+  const hp2=document.getElementById('hud-p2');
+  hp1.classList.toggle('active-turn',turn===1);
+  hp2.classList.toggle('active-turn',turn===2);
+  if(turn===1){ ti.textContent=p1Name()+'의 차례'; ti.className='turn-indicator'; }
+  else {
+    if(gameMode==='ai') ti.innerHTML='컴퓨터 생각 중<span class="dots"><span>.</span><span>.</span><span>.</span></span>';
+    else ti.textContent=p2Name()+'의 차례';
+    ti.className='turn-indicator p2-turn';
+  }
+  const bg=document.getElementById('board-grid');
+  if(gameMode==='ai') bg.style.pointerEvents=(!over&&turn===1)?'auto':'none';
+  else bg.style.pointerEvents=over?'none':'auto';
+}
+
+function startTimer(){ clearInterval(tmr); tmr=setInterval(()=>{ secs++; document.getElementById('timer').textContent=fmt(secs); },1000); }
+function fmt(s){ return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
+
+function checkWin(r,c,pl){
+  for(const [dr,dc] of DIRS){
+    const line=[[r,c]];
+    for(let d=1;d<=4;d++){ const nr=r+dr*d,nc=c+dc*d; if(nr<0||nr>=R||nc<0||nc>=C||board[nr][nc]!==pl) break; line.push([nr,nc]); }
+    for(let d=1;d<=4;d++){ const nr=r-dr*d,nc=c-dc*d; if(nr<0||nr>=R||nc<0||nc>=C||board[nr][nc]!==pl) break; line.push([nr,nc]); }
+    if(line.length>=5) return line;
+  } return null;
+}
+
+/* ── AI ── */
+function aiMove(){ if(over) return; const mv=bestMove(); if(mv) place(mv[0],mv[1],2); }
+function bestMove(){
+  const empty=[];
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++) if(!board[r][c]) empty.push([r,c]);
+  if(!empty.length) return null;
+  if(moves<=1){ for(const [r,c] of [[4,4],[5,5],[4,5],[5,4]]) if(!board[r][c]) return [r,c]; }
+  let best=null,bs=-1;
+  for(const [r,c] of empty){
+    if(!near(r,c)) continue;
+    const sc=score(r,c,2)*1.1+score(r,c,1);
+    if(sc>bs){bs=sc;best=[r,c];}
+  }
+  if(!best) for(const [r,c] of empty){ const sc=score(r,c,2)*1.1+score(r,c,1); if(sc>bs){bs=sc;best=[r,c];} }
+  return best;
+}
+function near(r,c){
+  for(let dr=-2;dr<=2;dr++) for(let dc=-2;dc<=2;dc++){
+    if(!dr&&!dc) continue; const nr=r+dr,nc=c+dc;
+    if(nr>=0&&nr<R&&nc>=0&&nc<C&&board[nr][nc]) return true;
+  } return false;
+}
+function score(r,c,pl){
+  let t=0;
+  for(const [dr,dc] of DIRS){
+    let cnt=1,open=0;
+    for(let d=1;d<=4;d++){ const nr=r+dr*d,nc=c+dc*d; if(nr<0||nr>=R||nc<0||nc>=C) break; if(board[nr][nc]===pl) cnt++; else if(!board[nr][nc]){open++;break;} else break; }
+    for(let d=1;d<=4;d++){ const nr=r-dr*d,nc=c-dc*d; if(nr<0||nr>=R||nc<0||nc>=C) break; if(board[nr][nc]===pl) cnt++; else if(!board[nr][nc]){open++;break;} else break; }
+    t+=evl(cnt,open);
+  } return t;
+}
+function evl(n,o){
+  if(n>=5) return 100000;
+  if(n===4) return o>=1?10000:1000;
+  if(n===3) return o===2?1000:o===1?100:10;
+  if(n===2) return o===2?100:o===1?10:1;
+  return o>0?1:0;
+}
+
+/* ── 게임 시작/홈 ── */
+function startGame(mode){
+  gameMode=mode; init(); buildBoard();
+  document.getElementById('p1-label').textContent=gameMode==='ai'?'Player':'Player 1';
+  document.getElementById('p1-name').textContent=gameMode==='ai'?'⬛ 나':'⬛ P1';
+  document.getElementById('p2-label').textContent=gameMode==='ai'?'Computer':'Player 2';
+  document.getElementById('p2-name').textContent=gameMode==='ai'?'⬜ AI':'⬜ P2';
+  updateHUD(); startTimer(); showScreen('screen-game');
+}
+function goHome(){ clearInterval(tmr); showScreen('screen-intro'); }
+function giveUp(){ if(over) return; clearInterval(tmr); over=true; showResult(turn===1?2:1); }
+
+function showResult(w){
+  const em=document.getElementById('result-emoji');
+  const tt=document.getElementById('result-title');
+  const sb=document.getElementById('result-sub');
+  tt.className='result-title';
+  if(w===0){ em.textContent='🤝'; tt.textContent='무승부!'; tt.classList.add('draw'); sb.textContent='보드가 가득 찼습니다!'; }
+  else if(gameMode==='ai'){
+    if(w===1){ em.textContent='🏆'; tt.textContent='당신이 이겼습니다!'; tt.classList.add('win'); sb.textContent='축하합니다! AI를 이겼습니다!'; doConfetti(); }
+    else { em.textContent='🤖'; tt.textContent='컴퓨터가 이겼습니다!'; tt.classList.add('lose'); sb.textContent='AI가 승리했습니다 — 다시 도전해보세요!'; }
+  } else {
+    const winner=w===1?'Player 1 (흑돌)':'Player 2 (백돌)';
+    em.textContent='🏆'; tt.textContent=winner+' 승리!'; tt.classList.add('win'); sb.textContent='축하합니다!'; doConfetti();
+  }
+  document.getElementById('stat-moves').textContent=moves;
+  document.getElementById('stat-time').textContent=fmt(secs);
+  document.getElementById('stat-mode').textContent=gameMode==='ai'?'vs AI':'1:1 대전';
+  showScreen('screen-result');
+}
+
+const CC=['#4a6cf7','#f59e0b','#f43f5e','#7c3aed','#10b981','#f97316'];
+function doConfetti(){
+  for(let i=0;i<70;i++) setTimeout(()=>{
+    const d=document.createElement('div'); d.className='confetti';
+    d.style.left=Math.random()*100+'vw';
+    d.style.background=CC[Math.floor(Math.random()*CC.length)];
+    d.style.width=(Math.random()*8+5)+'px'; d.style.height=(Math.random()*10+7)+'px';
+    d.style.borderRadius=Math.random()>.5?'50%':'2px';
+    const dur=Math.random()*2+2; d.style.animationDuration=dur+'s';
+    document.body.appendChild(d); setTimeout(()=>d.remove(),dur*1000+100);
+  },i*35);
+}
+
+showScreen('screen-intro');
+</script>
+</body>
+</html>
